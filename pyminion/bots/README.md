@@ -87,10 +87,12 @@ class WorkshopBot(OptimizedBot):
 
 ```python
     def workshop(self, player: "Player", game: "Game") -> Card:
-        if game.supply.pile_length(pile_name="Province") < 3:
+        if game.supply.pile_length("Province") < 3 and game.supply.pile_length("Estate") > 0:
             return estate
-        else:
+        if game.supply.pile_length("Silver") > 0:
             return silver
+        # the silver pile is empty
+        return self.most_expensive_card_costing_up_to(4, player, game)
 ```
 
 But we can easily override this method to create a new strategy. We can implement a bot that instead uses Workshop to gain Gardens:

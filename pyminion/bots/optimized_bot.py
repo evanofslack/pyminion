@@ -272,7 +272,15 @@ class OptimizedBotDecider(BotDecider):
             ret = self.remodel(player=player, game=game, valid_cards=valid_cards, trash=True)
             return [ret]
         elif card.name == "Mine":
-            ret = self.mine(player=player, game=game, valid_cards=valid_cards, trash=True)
+            # trashing is optional: only consider treasures that a treasure can be gained for
+            supply_treasures = [c for c in game.supply.available_cards() if CardType.Treasure in c.type]
+            upgradable = [
+                treasure for treasure in valid_cards
+                if any(c.get_cost(player, game) <= treasure.get_cost(player, game) + 3 for c in supply_treasures)
+            ]
+            if not upgradable:
+                return []
+            ret = self.mine(player=player, game=game, valid_cards=upgradable, trash=True)
             return [ret]
         elif card.name == "Chapel":
             return self.chapel(player=player, game=game, valid_cards=valid_cards)
@@ -663,8 +671,10 @@ class OptimizedBotDecider(BotDecider):
         if gain:
             if game.supply.pile_length("Province") < 5 and game.supply.pile_length("Duchy") > 0:
                 return duchy
-            else:
+            if game.supply.pile_length("Silver") > 0:
                 return silver
+            # the silver pile is empty
+            return self.most_expensive_card_costing_up_to(5, player, game)
 
         raise InvalidBotImplementation(
             "Either gain or topdeck must be true when playing artisan"
@@ -677,8 +687,21 @@ class OptimizedBotDecider(BotDecider):
     ) -> Card:
         if game.supply.pile_length("Province") < 3 and game.supply.pile_length("Estate") > 0:
             return estate
-        else:
+        if game.supply.pile_length("Silver") > 0:
             return silver
+        # the silver pile is empty
+        return self.most_expensive_card_costing_up_to(4, player, game)
+
+    def most_expensive_card_costing_up_to(self, max_cost: int, player: "Player", game: "Game") -> Card:
+        """
+        Simple fallback for gaining a card when the preferred pile is empty.
+
+        """
+        options = [
+            card for card in game.supply.available_cards()
+            if card.get_cost(player, game) <= max_cost
+        ]
+        return max(options, key=lambda card: card.get_cost(player, game))
 
     def harbinger(
         self,
