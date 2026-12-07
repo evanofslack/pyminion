@@ -348,12 +348,17 @@ class Workshop(Action):
 
         super().play(player, game, generic_play)
 
+        valid_cards = [
+            card for card in game.supply.available_cards() if card.get_cost(player, game) <= 4
+        ]
+        # nothing cheap enough is left in the supply, so nothing is gained
+        if not valid_cards:
+            return
+
         gain_cards = player.decider.gain_decision(
             prompt="Gain a card costing up to 4 money: ",
             card=self,
-            valid_cards=[
-                card for card in game.supply.available_cards() if card.get_cost(player, game) <= 4
-            ],
+            valid_cards=valid_cards,
             player=player,
             game=game,
             min_num_gain=1,
@@ -502,22 +507,30 @@ class Artisan(Action):
 
         super().play(player, game, generic_play)
 
-        gain_cards = player.decider.gain_decision(
-            prompt="Gain a card costing up to 5 money: ",
-            card=self,
-            valid_cards=[
-                card for card in game.supply.available_cards() if card.get_cost(player, game) <= 5
-            ],
-            player=player,
-            game=game,
-            min_num_gain=1,
-            max_num_gain=1,
-        )
-        assert len(gain_cards) == 1
-        gain_card = gain_cards[0]
-        assert gain_card.get_cost(player, game) <= 5
+        valid_cards = [
+            card for card in game.supply.available_cards() if card.get_cost(player, game) <= 5
+        ]
+        # gaining is skipped if nothing cheap enough is left in the supply
+        if valid_cards:
+            gain_cards = player.decider.gain_decision(
+                prompt="Gain a card costing up to 5 money: ",
+                card=self,
+                valid_cards=valid_cards,
+                player=player,
+                game=game,
+                min_num_gain=1,
+                max_num_gain=1,
+            )
+            assert len(gain_cards) == 1
+            gain_card = gain_cards[0]
+            assert gain_card.get_cost(player, game) <= 5
 
-        player.gain(card=gain_card, game=game, destination=player.hand)
+            player.gain(card=gain_card, game=game, destination=player.hand)
+
+        # a card from hand goes onto the deck even if nothing was gained,
+        # unless the hand is empty
+        if len(player.hand) == 0:
+            return
 
         topdeck_cards = player.decider.topdeck_decision(
             prompt="Put a card from your hand onto your deck: ",
@@ -951,15 +964,22 @@ class Remodel(Action):
             assert len(trash_cards) == 1
             trash_card = trash_cards[0]
 
+        # the card is trashed first and stays trashed even if nothing can be gained for it
+        player.trash(trash_card, game=game)
         max_cost = trash_card.get_cost(player, game) + 2
+
+        valid_cards = [
+            card
+            for card in game.supply.available_cards()
+            if card.get_cost(player, game) <= max_cost
+        ]
+        if not valid_cards:
+            return
+
         gain_cards = player.decider.gain_decision(
             prompt=f"Gain a card costing up to {max_cost} money: ",
             card=self,
-            valid_cards=[
-                card
-                for card in game.supply.available_cards()
-                if card.get_cost(player, game) <= max_cost
-            ],
+            valid_cards=valid_cards,
             player=player,
             game=game,
             min_num_gain=1,
@@ -969,7 +989,6 @@ class Remodel(Action):
         gain_card = gain_cards[0]
         assert gain_card.get_cost(player, game) <= max_cost
 
-        player.trash(trash_card, game=game)
         player.gain(gain_card, game)
 
 
@@ -1014,15 +1033,22 @@ class Mine(Action):
         assert len(trash_cards) == 1
         trash_card = trash_cards[0]
 
+        # the treasure is trashed first and stays trashed even if nothing can be gained for it
+        player.trash(trash_card, game=game)
         max_cost = trash_card.get_cost(player, game) + 3
+
+        valid_cards = [
+            card
+            for card in game.supply.available_cards()
+            if CardType.Treasure in card.type and card.get_cost(player, game) <= max_cost
+        ]
+        if not valid_cards:
+            return
+
         gain_cards = player.decider.gain_decision(
             prompt=f"Gain a Treasure card costing up to {max_cost} money to your hand: ",
             card=self,
-            valid_cards=[
-                card
-                for card in game.supply.available_cards()
-                if CardType.Treasure in card.type and card.get_cost(player, game) <= trash_card.get_cost(player, game) + 3
-            ],
+            valid_cards=valid_cards,
             player=player,
             game=game,
             min_num_gain=1,
@@ -1033,7 +1059,6 @@ class Mine(Action):
         assert CardType.Treasure in gain_card.type
         assert gain_card.get_cost(player, game) <= max_cost
 
-        player.trash(trash_card, game=game)
         player.gain(gain_card, game, destination=player.hand)
 
 
